@@ -1,41 +1,31 @@
-# My Secure App
+# CryptTrajec
 
-Environnement de developpement securise avec pipeline CI/CD integree.
+Porjet inté
 
 ## Securite integree
 
-Ce repository inclut les mecanismes de securite suivants, actifs des le premier commit :
+La securite repose sur des hooks pre-commit qui s'executent localement avant chaque commit :
 
-**Analyse statique (SAST)** : Bandit analyse le code Python a chaque push et pull request. Les findings de severite HIGH bloquent le merge.
+**Detection de secrets** : Gitleaks scanne le diff pour detecter des secrets (cles API, tokens, mots de passe) avant qu'ils n'atteignent le repository. Le `.gitignore` bloque egalement les fichiers sensibles (.env, cles privees, credentials cloud).
 
-**Audit des dependances (SCA)** : pip-audit verifie les vulnerabilites connues (CVE) dans toutes les dependances. Toute vulnerabilite connue bloque le merge.
+**Analyse statique (SAST)** : Bandit analyse le code Python pour detecter les failles de securite courantes (injections SQL, utilisation de fonctions dangereuses, etc.).
 
-**Detection de secrets** : Gitleaks scanne l'historique Git complet pour detecter des secrets commites accidentellement. Un `.gitignore` robuste et des hooks pre-commit fournissent une protection supplementaire.
-
-**Scan de conteneurs** : Trivy analyse les images Docker avant tout deploiement. Les vulnerabilites CRITICAL et HIGH bloquent le pipeline.
-
-**Qualite de code** : Ruff (linting + formatting) et Mypy (typage statique) assurent la coherence et la maintenabilite.
-
-## Prerequis
-
-- Python 3.12+
-- Docker
-- Git avec 2FA active sur votre compte GitHub
+**Audit des dependances (SCA)** : pip-audit verifie les vulnerabilites connues (CVE) dans les dependances listees dans `requirements.txt`. Le hook se declenche automatiquement quand ce fichier est modifie.
 
 ## Installation
 
 ```bash
 # Cloner le repository
-git clone git@github.com:votre-org/my-secure-app.git
-cd my-secure-app
+git clone https://github.com/tVelard/CryptTraject.git
+cd CryptTraject
 
 # Creer l'environnement virtuel
 python -m venv .venv
 source .venv/bin/activate
 
-# Installer les dependances (y compris dev)
+# Installer les dependances
 pip install -r requirements.txt
-pip install -e ".[dev]"
+pip install -r requirements-dev.txt
 
 # Configurer les hooks pre-commit
 pre-commit install
@@ -48,49 +38,35 @@ cp .env.example .env
 ## Commandes utiles
 
 ```bash
-# Lancer les tests
-pytest
 
 # Lancer Bandit manuellement
 bandit -r src/ -ll
 
 # Auditer les dependances
-pip-audit -r requirements.txt
+pip-audit --requirement requirements.txt
 
-# Verifier le formatage
-ruff check src/ tests/
-ruff format --check src/ tests/
+# Build de l'image Docker
+docker build -t CryptTrajec .
 
-# Build et scan de l'image Docker
-docker build -t my-secure-app .
-trivy image my-secure-app
+# Lancer le conteneur
+docker run -d --env-file .env -p 8000:8000 CryptTrajec
 ```
 
-## Structure du projet
+## Deploiement Docker
 
+Le Dockerfile utilise un build multi-stage : une etape de build installe les dependances, puis l'image finale ne contient que le code et les paquets necessaires. L'application tourne sous un utilisateur non-root pour limiter les risques en cas de compromission.
+
+```bash
+# Build
+docker build -t CryptTrajec .
+
+# Run
+docker run -d \
+  --env-file .env \
+  -p 8000:8000 \
+  --name CryptTrajec \
+  CryptTrajec
+
+# Verifier le healthcheck
+docker inspect --format='{{.State.Health.Status}}' CryptTrajec
 ```
-.
-├── .github/
-│   ├── workflows/
-│   │   └── security.yml          # Pipeline CI/CD securite
-│   ├── CODEOWNERS                # Revue obligatoire
-│   ├── PULL_REQUEST_TEMPLATE.md  # Checklist PR
-│   └── REPOSITORY_SETTINGS.yml   # Guide de configuration
-├── src/                          # Code source
-├── tests/                        # Tests
-├── .env.example                  # Template variables d'environnement
-├── .gitignore                    # Protection anti-fuite
-├── .pre-commit-config.yaml       # Hooks locaux
-├── Dockerfile                    # Build multi-stage securise
-├── pyproject.toml                # Configuration outils
-└── README.md
-```
-
-## Configuration du repository GitHub
-
-Apres creation du repository prive, appliquer les regles decrites dans `.github/REPOSITORY_SETTINGS.yml` :
-
-1. Activer 2FA obligatoire (organisation) ou sur votre compte personnel
-2. Configurer les branch protection rules sur `main` et `develop`
-3. Renseigner les secrets dans Settings > Secrets and variables > Actions
-4. Activer GitHub Advanced Security (si disponible) pour les alertes SARIF

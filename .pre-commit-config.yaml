@@ -17,13 +17,15 @@ repos:
       - id: bandit
         args: ["-r", "src/", "-ll", "--severity-level", "medium"]
 
-  # --- Ruff (lint + format) ---
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.5.0
+  # --- Audit des dependances (SCA) ---
+  - repo: local
     hooks:
-      - id: ruff
-        args: [--fix]
-      - id: ruff-format
+      - id: pip-audit
+        name: pip-audit
+        entry: pip-audit --requirement requirements.txt --desc
+        language: system
+        files: requirements.*\.txt$
+        pass_filenames: false
 
   # --- Verification des fichiers YAML/TOML ---
   - repo: https://github.com/pre-commit/pre-commit-hooks

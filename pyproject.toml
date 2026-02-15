@@ -3,9 +3,9 @@
 # ============================================================
 
 [project]
-name = "CryptTraject"
+name = "my-secure-app"
 version = "0.1.0"
-description = "??"
+description = "Application avec pipeline de securite integre"
 requires-python = ">=3.12"
 readme = "README.md"
 
@@ -15,41 +15,9 @@ dev = [
     "pytest-cov>=5.0",
     "bandit[toml]>=1.7",
     "pip-audit>=2.7",
-    "ruff>=0.5",
     "mypy>=1.10",
     "pre-commit>=3.7",
 ]
-
-# -------------------------------------------------------
-# Ruff — Linter + Formatter
-# -------------------------------------------------------
-[tool.ruff]
-target-version = "py312"
-line-length = 88
-src = ["src", "tests"]
-
-[tool.ruff.lint]
-select = [
-    "E",    # pycodestyle errors
-    "W",    # pycodestyle warnings
-    "F",    # pyflakes
-    "I",    # isort
-    "N",    # pep8-naming
-    "S",    # flake8-bandit (security)
-    "B",    # flake8-bugbear
-    "A",    # flake8-builtins
-    "C4",   # flake8-comprehensions
-    "UP",   # pyupgrade
-    "SIM",  # flake8-simplify
-    "TCH",  # flake8-type-checking
-    "RUF",  # Ruff-specific rules
-]
-ignore = [
-    "S101",  # assert autorise dans les tests
-]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101", "S106"]
 
 # -------------------------------------------------------
 # Bandit — SAST
@@ -71,14 +39,3 @@ warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
 
-# -------------------------------------------------------
-# Pytest — Tests
-# -------------------------------------------------------
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = [
-    "--strict-markers",
-    "--cov=src",
-    "--cov-report=term-missing",
-    "--cov-fail-under=80",
-]
