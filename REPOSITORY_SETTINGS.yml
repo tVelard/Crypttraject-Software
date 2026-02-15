@@ -1,0 +1,75 @@
+# ============================================================
+# Regles de protection du repository
+# A appliquer dans Settings > Branches > Branch protection rules
+# ============================================================
+
+name: Repository Settings Guide
+
+# -------------------------------------------------------
+# 1. SECURITE DU COMPTE (Settings > Security)
+# -------------------------------------------------------
+# - Activer "Require two-factor authentication" pour l'organisation
+# - Ou pour un repo personnel : Settings > Password and authentication > 2FA
+# - Methodes recommandees : TOTP (app type Authy/1Password) ou cle physique (YubiKey)
+# - Desactiver SMS comme methode 2FA unique (vulnerable au SIM swapping)
+
+# -------------------------------------------------------
+# 2. PROTECTION DE BRANCHE main (Settings > Branches)
+# -------------------------------------------------------
+branch_protection:
+  branch: main
+  rules:
+    require_pull_request:
+      enabled: true
+      required_approving_review_count: 1
+      dismiss_stale_reviews: true
+      require_code_owner_reviews: true
+      require_last_push_approval: true
+
+    require_status_checks:
+      enabled: true
+      strict: true  # La branche doit etre a jour avec main
+      required_checks:
+        - "SAST — Bandit"
+        - "SCA — pip-audit"
+        - "Secret Detection — Gitleaks"
+        - "Lint & Format"
+        - "Tests"
+        - "Container Scan — Trivy"
+
+    enforce_admins: true
+    require_signed_commits: true
+    require_linear_history: true
+    allow_force_pushes: false
+    allow_deletions: false
+
+# -------------------------------------------------------
+# 3. PROTECTION DE BRANCHE develop
+# -------------------------------------------------------
+branch_protection_develop:
+  branch: develop
+  rules:
+    require_pull_request:
+      enabled: true
+      required_approving_review_count: 1
+    require_status_checks:
+      enabled: true
+      required_checks:
+        - "SAST — Bandit"
+        - "SCA — pip-audit"
+        - "Lint & Format"
+        - "Tests"
+
+# -------------------------------------------------------
+# 4. SECRETS GITHUB (Settings > Secrets and variables)
+# -------------------------------------------------------
+# Stocker tous les secrets dans GitHub Secrets, jamais dans le code.
+# Secrets typiques a configurer :
+#   - DOCKER_REGISTRY_USER
+#   - DOCKER_REGISTRY_TOKEN
+#   - DEPLOY_SSH_KEY
+#   - SENTRY_DSN
+#   - AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+#
+# Utiliser des environnements (production, staging) avec
+# des approbations requises pour le deploiement.

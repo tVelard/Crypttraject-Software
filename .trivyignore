@@ -1,0 +1,4 @@
+# .trivyignore — CVE acceptees (documenter la raison)
+# Format : une CVE par ligne
+# Exemple :
+# CVE-2024-XXXXX  # Pas exploitable dans notre contexte, voir ticket SEC-123
