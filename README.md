@@ -46,10 +46,10 @@ bandit -r src/ -ll
 pip-audit --requirement requirements.txt
 
 # Build de l'image Docker
-docker build -t CryptTrajec .
+docker build -t crypt-traject .
 
 # Lancer le conteneur
-docker run -d --env-file .env -p 8000:8000 CryptTrajec
+docker run -d --env-file .env -p 8000:8000 crypt-traject
 ```
 
 ## Deploiement Docker
@@ -58,15 +58,15 @@ Le Dockerfile utilise un build multi-stage : une etape de build installe les dep
 
 ```bash
 # Build
-docker build -t CryptTrajec .
+docker build -t crypt-traject .
 
 # Run
 docker run -d \
   --env-file .env \
   -p 8000:8000 \
-  --name CryptTrajec \
-  CryptTrajec
+  --name crypt-traject \
+  crypt-traject
 
 # Verifier le healthcheck
-docker inspect --format='{{.State.Health.Status}}' CryptTrajec
+docker inspect --format='{{.State.Health.Status}}' crypt-traject
 ```
