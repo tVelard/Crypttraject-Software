@@ -1,0 +1,460 @@
+"""
+app.py — Interface web Flask pour le pipeline CryptTraject.
+
+Lancement : python3 src/app.py
+Puis ouvrir http://localhost:5000 dans un navigateur.
+"""
+
+import pickle
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Dict, Generator, List, Tuple
+
+from flask import Flask, jsonify, render_template_string, request
+
+app = Flask(__name__)
+
+SRC_DIR     = Path(__file__).parent
+DATASET_DIR = SRC_DIR / "dataset" / "Geolife Trajectories 1.3" / "Data"
+OUTPUT_DIR  = SRC_DIR / "output"
+ENCRYPT_PY  = SRC_DIR / "encrypt.py"
+CLUSTER_PY  = SRC_DIR / "cluster.py"
+
+
+# ---------------------------------------------------------------------------
+# Lecture des .plt (même logique qu'encrypt.py)
+# ---------------------------------------------------------------------------
+
+def _iter_plt(limit: int) -> Generator[Tuple[str, List[Tuple[float, float]]], None, None]:
+    if not DATASET_DIR.exists():
+        return
+    count = 0
+    for plt_file in sorted(DATASET_DIR.rglob("*.plt")):
+        if count >= limit:
+            break
+        user_id = plt_file.parts[-3]
+        traj_id = f"{user_id}/{plt_file.stem}"
+        points: List[Tuple[float, float]] = []
+        with open(plt_file) as fh:
+            for i, line in enumerate(fh):
+                if i < 6:
+                    continue
+                parts = line.split(",")
+                try:
+                    points.append((float(parts[0]), float(parts[1])))
+                except (ValueError, IndexError):
+                    pass
+        if points:
+            yield traj_id, points
+            count += 1
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+@app.route("/")
+def index():
+    return render_template_string(HTML_TEMPLATE)
+
+
+@app.route("/load", methods=["POST"])
+def load_trajectories():
+    """Lit les fichiers .plt bruts et retourne les trajectoires en GeoJSON."""
+    body  = request.json or {}
+    limit = max(1, int(body.get("limit", 50)))
+
+    features = []
+    for traj_id, pts in _iter_plt(limit):
+        features.append({
+            "type": "Feature",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[lon, lat] for lat, lon in pts],  # GeoJSON : [lon, lat]
+            },
+            "properties": {"id": traj_id},
+        })
+
+    return jsonify({
+        "geojson": {"type": "FeatureCollection", "features": features},
+        "count":   len(features),
+    })
+
+
+@app.route("/cluster", methods=["POST"])
+def run_pipeline():
+    """Lance encrypt.py puis cluster.py en sous-processus et retourne les clusters."""
+    body      = request.json or {}
+    limit     = max(1, int(body.get("limit", 50)))
+    precision = max(1, min(12, int(body.get("precision", 6))))
+    num_perm  = int(body.get("num_perm", 128))
+    b         = int(body.get("b", 16))
+    r         = int(body.get("r", 8))
+    threshold = float(body.get("threshold", 0.5))
+
+    logs: List[str] = []
+    t0 = time.time()
+
+    def _run(cmd: list, label: str) -> subprocess.CompletedProcess:
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        logs.append(f"─── {label} ───")
+        for line in (res.stderr or "").splitlines():
+            logs.append(line)
+        if res.stdout.strip():
+            logs.append(res.stdout.strip())
+        return res
+
+    enc = _run([
+        sys.executable, str(ENCRYPT_PY),
+        "--limit",             str(limit),
+        "--geohash-precision", str(precision),
+        "--num-perm",          str(num_perm),
+    ], "encrypt.py")
+
+    t_enc = time.time() - t0
+
+    if enc.returncode != 0:
+        return jsonify({"error": "encrypt.py a échoué", "logs": "\n".join(logs)}), 500
+
+    clust = _run([
+        sys.executable, str(CLUSTER_PY),
+        "--b",         str(b),
+        "--r",         str(r),
+        "--threshold", str(threshold),
+        "--num-perm",  str(num_perm),
+    ], "cluster.py")
+
+    t_total = time.time() - t0
+
+    if clust.returncode != 0:
+        return jsonify({"error": "cluster.py a échoué", "logs": "\n".join(logs)}), 500
+
+    clusters_path = OUTPUT_DIR / "clusters.pkl"
+    if not clusters_path.exists():
+        return jsonify({"error": "clusters.pkl introuvable", "logs": "\n".join(logs)}), 500
+
+    with open(clusters_path, "rb") as fh:
+        clusters: Dict[str, int] = pickle.load(fh)
+
+    return jsonify({
+        "clusters":       clusters,
+        "n_clusters":     len(set(clusters.values())),
+        "n_trajectories": len(clusters),
+        "t_encrypt":      round(t_enc, 1),
+        "t_total":        round(t_total, 1),
+        "logs":           "\n".join(logs),
+    })
+
+
+# ---------------------------------------------------------------------------
+# Template HTML unique (Bootstrap 5 + Leaflet 1.9, tout en ligne)
+# ---------------------------------------------------------------------------
+
+HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CryptTraject</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  .app-wrap  { display: flex; flex-direction: column; height: 100vh; }
+  .app-body  { display: flex; flex: 1; overflow: hidden; }
+  #sidebar {
+    width: 285px; min-width: 285px; padding: 12px 14px;
+    overflow-y: auto; background: #f8f9fa; border-right: 1px solid #dee2e6;
+    font-size: 13px;
+  }
+  #map { flex: 1; }
+  .sec-title {
+    font-size: 10px; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; color: #6c757d; margin-bottom: 8px;
+  }
+  .param-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
+  .param-val { font-weight: 600; color: #343a40; }
+  input[type=range] { width: 100%; cursor: pointer; }
+  .log-box {
+    font-family: 'Courier New', monospace; font-size: 10.5px;
+    max-height: 195px; overflow-y: auto;
+    background: #1a1a2e; color: #a8d8ea;
+    border-radius: 6px; padding: 8px 10px;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  .stat-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 3px 0; border-bottom: 1px dotted #dee2e6;
+  }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-val { font-weight: 700; color: #0d6efd; }
+</style>
+</head>
+<body>
+<div class="app-wrap">
+
+  <nav class="navbar navbar-dark bg-dark px-3 py-2" style="flex-shrink:0">
+    <span class="navbar-brand fw-bold mb-0">&#128272; CryptTraject</span>
+    <span class="text-secondary" style="font-size:12px">BFV &middot; MinHash &middot; LSH</span>
+  </nav>
+
+  <div class="app-body">
+    <div id="sidebar">
+
+      <!-- Données -->
+      <div class="mb-3">
+        <div class="sec-title">Données</div>
+        <div class="mb-2">
+          <div class="param-row"><label for="limit">Trajectoires</label><span class="param-val" id="limit-val">50</span></div>
+          <input type="range" id="limit" min="5" max="500" step="5" value="50"
+                 oninput="document.getElementById('limit-val').textContent=this.value">
+        </div>
+        <button id="btn-load" class="btn btn-outline-secondary btn-sm w-100">
+          Charger les trajectoires
+        </button>
+      </div>
+
+      <hr class="my-2">
+
+      <!-- Chiffrement -->
+      <div class="mb-3">
+        <div class="sec-title">Chiffrement — encrypt.py</div>
+        <div class="mb-2">
+          <div class="param-row"><label for="precision">Précision geohash</label><span class="param-val" id="precision-val">6</span></div>
+          <input type="range" id="precision" min="4" max="9" value="6"
+                 oninput="document.getElementById('precision-val').textContent=this.value">
+        </div>
+        <div class="mb-2">
+          <div class="param-row"><label for="num_perm">Permutations MinHash</label><span class="param-val" id="num_perm-val">128</span></div>
+          <input type="range" id="num_perm" min="32" max="256" step="32" value="128"
+                 oninput="document.getElementById('num_perm-val').textContent=this.value; syncBR()">
+        </div>
+      </div>
+
+      <hr class="my-2">
+
+      <!-- Clustering -->
+      <div class="mb-3">
+        <div class="sec-title">Clustering — cluster.py</div>
+        <div class="mb-2">
+          <div class="param-row"><label for="b_bands">Bandes LSH (b)</label><span class="param-val" id="b-val">16</span></div>
+          <input type="range" id="b_bands" min="4" max="32" step="4" value="16"
+                 oninput="document.getElementById('b-val').textContent=this.value; syncBR()">
+        </div>
+        <div class="mb-2">
+          <div class="param-row"><label for="r_rows">Lignes/bande (r)</label><span class="param-val" id="r-val">8</span></div>
+          <input type="range" id="r_rows" min="2" max="16" step="2" value="8"
+                 oninput="document.getElementById('r-val').textContent=this.value; syncBR()">
+          <div id="br-warn" class="text-danger mt-1" style="font-size:11px;display:none"></div>
+        </div>
+        <div class="mb-2">
+          <div class="param-row"><label for="threshold">Seuil Jaccard</label><span class="param-val" id="thr-val">0.50</span></div>
+          <input type="range" id="threshold" min="0.05" max="0.95" step="0.05" value="0.50"
+                 oninput="document.getElementById('thr-val').textContent=parseFloat(this.value).toFixed(2)">
+        </div>
+        <button id="btn-cluster" class="btn btn-primary btn-sm w-100">
+          Lancer le clustering
+        </button>
+      </div>
+
+      <hr class="my-2">
+
+      <!-- Résultats -->
+      <div id="stats-box" class="mb-3" style="display:none">
+        <div class="sec-title">Résultats</div>
+        <div class="stat-row"><span>Trajectoires</span><span class="stat-val" id="s-traj">—</span></div>
+        <div class="stat-row"><span>Clusters</span><span class="stat-val" id="s-clust">—</span></div>
+        <div class="stat-row"><span>Chiffrement</span><span class="stat-val" id="s-tenc">—</span></div>
+        <div class="stat-row"><span>Total</span><span class="stat-val" id="s-ttot">—</span></div>
+      </div>
+
+      <hr class="my-2">
+
+      <!-- Logs -->
+      <div>
+        <div class="sec-title d-flex justify-content-between align-items-center">
+          <span>Logs</span>
+          <button class="btn btn-link btn-sm p-0" style="font-size:10px" onclick="clearLog()">effacer</button>
+        </div>
+        <div id="log-box" class="log-box">Prêt.</div>
+      </div>
+
+    </div><!-- /sidebar -->
+
+    <div id="map"></div>
+  </div>
+</div><!-- /app-wrap -->
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Carte ─────────────────────────────────────────────────────────────────────
+const map = L.map('map', {center: [39.92, 116.40], zoom: 11});
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors'
+}).addTo(map);
+
+const layerBefore = L.layerGroup().addTo(map);
+const layerAfter  = L.layerGroup();
+
+L.control.layers(null, {
+  '<span style="color:#888">&#9644;</span>&nbsp;Avant clustering': layerBefore,
+  '<span style="color:#0d6efd">&#9644;</span>&nbsp;Après clustering': layerAfter,
+}, {collapsed: false}).addTo(map);
+
+let geojsonCache = null;
+
+// ── Utilitaires ───────────────────────────────────────────────────────────────
+function appendLog(msg) {
+  const box = document.getElementById('log-box');
+  if (box.textContent.trim() === 'Prêt.') box.textContent = '';
+  box.textContent += msg + '\\n';
+  box.scrollTop = box.scrollHeight;
+}
+function clearLog() { document.getElementById('log-box').textContent = ''; }
+
+function syncBR() {
+  const b  = parseInt(document.getElementById('b_bands').value);
+  const r  = parseInt(document.getElementById('r_rows').value);
+  const np = parseInt(document.getElementById('num_perm').value);
+  const warn = document.getElementById('br-warn');
+  if (b * r !== np) {
+    warn.textContent = '⚠ b×r = ' + (b*r) + ' ≠ num_perm = ' + np;
+    warn.style.display = 'block';
+  } else {
+    warn.style.display = 'none';
+  }
+}
+syncBR();
+
+function clusterColor(id) {
+  const hue = (id * 137.508) % 360;
+  return 'hsl(' + Math.round(hue) + ', 65%, 45%)';
+}
+
+function geoStyle(feat, clusters) {
+  const cid = clusters ? clusters[feat.properties.id] : undefined;
+  return { color: cid !== undefined ? clusterColor(cid) : '#888', weight: 1.8, opacity: 0.75 };
+}
+
+function addTooltip(feat, layer, clusters) {
+  const cid = clusters ? clusters[feat.properties.id] : undefined;
+  const tip = '<b>' + feat.properties.id + '</b>' + (cid !== undefined ? '<br>Cluster <b>' + cid + '</b>' : '');
+  layer.bindTooltip(tip, {sticky: true});
+}
+
+// ── Charger les trajectoires ──────────────────────────────────────────────────
+document.getElementById('btn-load').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-load');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Chargement…';
+
+  const limit = parseInt(document.getElementById('limit').value);
+  appendLog('[load] limit=' + limit + '…');
+
+  try {
+    const res  = await fetch('/load', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({limit})
+    });
+    const data = await res.json();
+    if (!res.ok) { appendLog('[ERREUR] ' + (data.error || res.statusText)); return; }
+
+    geojsonCache = data.geojson;
+    layerBefore.clearLayers();
+    L.geoJSON(geojsonCache, {
+      style: feat => geoStyle(feat, null),
+      onEachFeature: (feat, layer) => addTooltip(feat, layer, null)
+    }).addTo(layerBefore);
+
+    if (data.count > 0) {
+      map.fitBounds(L.geoJSON(geojsonCache).getBounds(), {padding: [30, 30]});
+    }
+    appendLog('[load] OK — ' + data.count + ' trajectoires chargées.');
+  } catch (e) {
+    appendLog('[ERREUR] ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Charger les trajectoires';
+  }
+});
+
+// ── Lancer le pipeline ────────────────────────────────────────────────────────
+document.getElementById('btn-cluster').addEventListener('click', async () => {
+  const b   = parseInt(document.getElementById('b_bands').value);
+  const r   = parseInt(document.getElementById('r_rows').value);
+  const np  = parseInt(document.getElementById('num_perm').value);
+
+  if (b * r !== np) {
+    appendLog('[ERREUR] b×r ≠ num_perm — ajustez les paramètres LSH.');
+    return;
+  }
+
+  const btn = document.getElementById('btn-cluster');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Calcul en cours…';
+
+  const params = {
+    limit:     parseInt(document.getElementById('limit').value),
+    precision: parseInt(document.getElementById('precision').value),
+    num_perm: np, b, r,
+    threshold: parseFloat(document.getElementById('threshold').value),
+  };
+  appendLog('[pipeline] ' + JSON.stringify(params));
+
+  try {
+    const res  = await fetch('/cluster', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(params)
+    });
+    const data = await res.json();
+    if (data.logs) appendLog(data.logs);
+    if (!res.ok) { appendLog('[ERREUR] ' + (data.error || res.statusText)); return; }
+
+    // Charger le GeoJSON si pas encore fait
+    if (!geojsonCache || geojsonCache.features.length === 0) {
+      const lr = await fetch('/load', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({limit: params.limit})
+      });
+      const ld = await lr.json();
+      geojsonCache = ld.geojson;
+      layerBefore.clearLayers();
+      L.geoJSON(geojsonCache, {
+        style: feat => geoStyle(feat, null),
+        onEachFeature: (feat, layer) => addTooltip(feat, layer, null)
+      }).addTo(layerBefore);
+    }
+
+    // Couche colorée par cluster
+    layerAfter.clearLayers();
+    L.geoJSON(geojsonCache, {
+      style: feat => geoStyle(feat, data.clusters),
+      onEachFeature: (feat, layer) => addTooltip(feat, layer, data.clusters)
+    }).addTo(layerAfter);
+    if (!map.hasLayer(layerAfter)) layerAfter.addTo(map);
+
+    // Stats
+    document.getElementById('stats-box').style.display = 'block';
+    document.getElementById('s-traj').textContent  = data.n_trajectories;
+    document.getElementById('s-clust').textContent = data.n_clusters;
+    document.getElementById('s-tenc').textContent  = data.t_encrypt + 's';
+    document.getElementById('s-ttot').textContent  = data.t_total + 's';
+    appendLog('[pipeline] OK — ' + data.n_trajectories + ' traj., ' + data.n_clusters + ' clusters, ' + data.t_total + 's');
+
+  } catch (e) {
+    appendLog('[ERREUR] ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Lancer le clustering';
+  }
+});
+</script>
+</body>
+</html>"""
+
+
+if __name__ == "__main__":
+    app.run(debug=True, host="127.0.0.1", port=5000)
