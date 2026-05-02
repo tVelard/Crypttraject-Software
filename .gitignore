@@ -1,2 +1,2 @@
-./src/output/clusters.pkl
-./src/output/encrypted_signatures.pkl
+src/output/clusters.pkl
+src/output/encrypted_signatures.pkl
