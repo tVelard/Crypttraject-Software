@@ -53,7 +53,7 @@ python3 -m pip install --user --break-system-packages \
     datasketch \
     pyfhel \
     flask \
-    scikit-learn    
+    scikit-learn
 
 echo ""
 echo "=== Installation terminée avec succès ==="

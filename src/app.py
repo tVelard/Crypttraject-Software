@@ -9,6 +9,7 @@ import pickle
 import subprocess
 import sys
 import time
+import json
 from pathlib import Path
 from typing import Dict, Generator, List, Tuple
 from sklearn.metrics import adjusted_rand_score
@@ -23,6 +24,7 @@ OUTPUT_DIR  = SRC_DIR / "output"
 ENCRYPT_PY  = SRC_DIR / "encrypt.py"
 CLUSTER_BFV_PY  = SRC_DIR / "cluster_bfv.py"
 CLUSTER_PLAIN_PY = SRC_DIR / "cluster_plain.py"
+EVALUATE_PY = SRC_DIR / "evaluate.py"
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +164,16 @@ def run_pipeline():
     with open(clusters_plain_path, "rb") as fh:
         clusters_plain: Dict[str, int] = pickle.load(fh)
 
+    evaluate = _run([sys.executable, str(EVALUATE_PY)], "evaluate.py")
+
+    if evaluate.returncode != 0:
+        return jsonify({"error": "evaluate.py a échoué", "logs": "\n".join(logs)}), 500
+    metrics_path = OUTPUT_DIR / "metrics.json"
+    if not metrics_path.exists():
+        return jsonify({"error": "metrics.json introuvable", "logs": "\n".join(logs)}), 500
+    with open(metrics_path, "r") as fh:
+        metrics = json.load(fh)
+
     return jsonify({
         "clusters_bfv":          clusters_bfv,
         "clusters_plain":        clusters_plain,
@@ -169,11 +181,13 @@ def run_pipeline():
         "n_clusters_plain":      len(set(clusters_plain.values())),
         "n_trajectories_bfv":    len(clusters_bfv),
         "n_trajectories_plain":  len(clusters_plain),
-        "t_encrypt":             round(t_enc*1000, 1),
-        "t_cluster_bfv":         round(t_clust_bfv*1000, 1),
-        "t_cluster_plain":       round(t_clust_plain*1000, 1),
-        "t_total_plain":               round(t_total_plain*1000, 1),
-        "t_total_bfv":               round(t_total_bfv*1000, 1),
+        "t_encrypt":             round(t_enc*1000, 0),
+        "t_cluster_bfv":         round(t_clust_bfv*1000, 0),
+        "t_cluster_plain":       round(t_clust_plain*1000, 0),
+        "t_total_plain":         round(t_total_plain*1000, 0),
+        "t_total_bfv":           round(t_total_bfv*1000, 0),
+        "ari_score":             round(metrics["ari_score"]*100, 1),
+        "nmi_score":             round(metrics["nmi_score"]*100, 1),
         "logs":                  "\n".join(logs),
     })
 
@@ -250,7 +264,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
       <!-- Chiffrement -->
       <div class="mb-3">
-        <div class="sec-title">Chiffrement — encrypt.py</div>
+        <div class="sec-title">Chiffrement</div>
         <div class="mb-2">
           <div class="param-row"><label for="precision">Précision geohash</label><span class="param-val" id="precision-val">6</span></div>
           <input type="range" id="precision" min="4" max="9" value="6"
@@ -267,7 +281,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
       <!-- Clustering -->
       <div class="mb-3">
-        <div class="sec-title">Clustering — cluster_bfv.py</div>
+        <div class="sec-title">Clustering</div>
         <div class="mb-2">
           <div class="param-row"><label for="b_bands">Bandes LSH (b)</label><span class="param-val" id="b-val">16</span></div>
           <input type="range" id="b_bands" min="4" max="32" step="4" value="16"
@@ -332,10 +346,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
               <td id="s-ttot-bfv" class="fw-bold text-danger">—</td>
             </tr>
             <tr>
-              <td class="text-start text-secondary align-middle">Précision (ARI)</td>
-              <td colspan="2" class="align-middle">
-                <span id="s-ari" class="fw-bold text-primary" style="font-size: 14px;">—</span>
-              </td>
+              <td class="text-start text-secondary">Précision ARI (%)</td>
+              <td class="fw-bold text-success">100</td>
+              <td id="s-ari-bfv" class="fw-bold text-danger">—</td>
+            </tr>
+            <tr>
+              <td class="text-start text-secondary">Précision NMI (%)</td>
+              <td class="fw-bold text-success">100</td>
+              <td id="s-nmi-bfv" class="fw-bold text-danger">—</td>
             </tr>
           </tbody>
         </table>
@@ -508,18 +526,18 @@ document.getElementById('btn-cluster').addEventListener('click', async () => {
     if (!map.hasLayer(layerAfter)) layerAfter.addTo(map);
 
     // Stats
-    document.getElementById('s-ari').textContent = data.ari_score + ' %';
-
-    document.getElementById('stats-box').style.display = 'block';
+    document.getElementById('stats-box').style.display    = 'block';
     document.getElementById('s-traj-plain').textContent   = data.n_trajectories_plain;
-    document.getElementById('s-traj-bfv').textContent   = data.n_trajectories_bfv;
+    document.getElementById('s-traj-bfv').textContent     = data.n_trajectories_bfv;
     document.getElementById('s-clust-plain').textContent  = data.n_clusters_plain;
-    document.getElementById('s-clust-bfv').textContent  = data.n_clusters_bfv;
-    document.getElementById('s-tenc').textContent   = data.t_encrypt;
-    document.getElementById('s-tplain').textContent = data.t_cluster_plain;
-    document.getElementById('s-tbfv').textContent   = data.t_cluster_bfv;
+    document.getElementById('s-clust-bfv').textContent    = data.n_clusters_bfv;
+    document.getElementById('s-tenc').textContent         = data.t_encrypt;
+    document.getElementById('s-tplain').textContent       = data.t_cluster_plain;
+    document.getElementById('s-tbfv').textContent         = data.t_cluster_bfv;
     document.getElementById('s-ttot-plain').textContent   = data.t_total_plain;
-    document.getElementById('s-ttot-bfv').textContent   = data.t_total_bfv;
+    document.getElementById('s-ttot-bfv').textContent     = data.t_total_bfv;
+    document.getElementById('s-ari-bfv').textContent      = data.ari_score;
+    document.getElementById('s-nmi-bfv').textContent      = data.nmi_score;
     appendLog('[pipeline] OK — ' + data.n_trajectories_plain + ' traj., ' + data.n_clusters_plain + ' clusters_plain, ' + (data.t_total_plain + data.t_total_bfv) + 'ms');
 
   } catch (e) {
