@@ -1,8 +1,8 @@
 """
-cluster.py — Clustering LSH sur signatures MinHash chiffrées en BFV.
+cluster_bfv.py — Clustering LSH sur signatures MinHash chiffrées en BFV.
 
 === Contexte serveur ===
-Le serveur dispose de : context.pkl, public_key.pkl, encrypted_signatures.pkl
+Le serveur dispose de : context.pkl, public_key.pkl, bfv_signatures.pkl, plain_signatures.pkl
 Il ne dispose PAS de la clé secrète.
 
 Opérations BFV disponibles côté serveur (sans clé secrète) :
@@ -94,8 +94,8 @@ def load_secret_key(HE: Pyfhel, out_dir: Path) -> None:
 
 
 def load_encrypted_signatures(out_dir: Path, HE: Pyfhel) -> Dict[str, PyCtxt]:
-    """Désérialise les signatures chiffrées depuis encrypted_signatures.pkl."""
-    sig_path = out_dir / "encrypted_signatures.pkl"
+    """Désérialise les signatures chiffrées depuis bfv_signatures.pkl."""
+    sig_path = out_dir / "bfv_signatures.pkl"
     if not sig_path.exists():
         raise FileNotFoundError(f"Signatures introuvables : {sig_path}")
 
@@ -245,7 +245,7 @@ def build_clusters(
 # ---------------------------------------------------------------------------
 
 def save_clusters(clusters: Dict[str, int], out_dir: Path) -> None:
-    path = out_dir / "clusters.pkl"
+    path = out_dir / "clusters_bfv.pkl"
     with open(path, "wb") as f:
         pickle.dump(clusters, f)
 

@@ -156,20 +156,20 @@ def encrypt_signature(HE: Pyfhel, hashvalues: np.ndarray) -> bytes:
 # Étape 5 — Sauvegarde
 # ---------------------------------------------------------------------------
 
-def save_outputs(encrypted: Dict[str, bytes], HE: Pyfhel, out_dir: Path) -> None:
+def save_outputs(encrypted: Dict[str, bytes], plain_signatures: Dict[str, np.ndarray], HE: Pyfhel, out_dir: Path) -> None:
     """
     Sauvegarde les chiffrés et les artefacts BFV.
 
-      encrypted_signatures.pkl  — {traj_id: bytes du chiffré}
+      bfv_signatures.pkl  — {traj_id: bytes du chiffré}
       public_key.pkl            — clé publique  (partager avec le serveur)
       context.pkl               — paramètres    (partager avec le serveur)
       secret_key.pkl            — clé secrète   (garder côté client)
     """
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(out_dir / "encrypted_signatures.pkl", "wb") as f:
+    with open(out_dir / "bfv_signatures.pkl", "wb") as f:
         pickle.dump(encrypted, f)
-    log.info("Signatures chiffrées (%d) → %s", len(encrypted), out_dir / "encrypted_signatures.pkl")
+    log.info("Signatures chiffrées (%d) → %s", len(encrypted), out_dir / "bfv_signatures.pkl")
 
     with open(out_dir / "public_key.pkl", "wb") as f:
         pickle.dump(HE.to_bytes_public_key(), f)
@@ -179,6 +179,9 @@ def save_outputs(encrypted: Dict[str, bytes], HE: Pyfhel, out_dir: Path) -> None
 
     with open(out_dir / "secret_key.pkl", "wb") as f:
         pickle.dump(HE.to_bytes_secret_key(), f)
+
+    with open(out_dir / "plain_signatures.pkl", "wb") as f:
+        pickle.dump(plain_signatures, f)
 
     log.info("Clés et contexte sauvegardés dans %s", out_dir)
     log.warning("secret_key.pkl contient la clé privée — ne pas la transmettre au serveur.")
@@ -242,7 +245,7 @@ def main() -> None:
     log.info("%d/%d trajectoires chiffrées.", len(encrypted), len(signatures))
 
     # Étape 5 : sauvegarde
-    save_outputs(encrypted, HE, OUTPUT_DIR)
+    save_outputs(encrypted, signatures, HE, OUTPUT_DIR)
     log.info("Pipeline terminé.")
 
 

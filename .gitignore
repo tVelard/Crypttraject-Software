@@ -1,2 +1,4 @@
-src/output/clusters.pkl
-src/output/encrypted_signatures.pkl
+src/output/clusters_bfv.pkl
+src/output/bfv_signatures.pkl
+src/output/clusters_plain.pkl
+src/output/plain_signatures.pkl

@@ -52,7 +52,8 @@ python3 -m pip install --user --break-system-packages \
     pygeohash \
     datasketch \
     pyfhel \
-    flask
+    flask \
+    scikit-learn    
 
 echo ""
 echo "=== Installation terminée avec succès ==="
