@@ -252,7 +252,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="sec-title">Données</div>
         <div class="mb-2">
           <div class="param-row"><label for="limit">Trajectoires</label><span class="param-val" id="limit-val">50</span></div>
-          <input type="range" id="limit" min="5" max="500" step="5" value="50"
+          <input type="range" id="limit" min="5" max="5000" step="5" value="50"
                  oninput="document.getElementById('limit-val').textContent=this.value">
         </div>
         <button id="btn-load" class="btn btn-outline-secondary btn-sm w-100">
