@@ -390,13 +390,19 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors'
 }).addTo(map);
 
-const layerBefore = L.layerGroup().addTo(map);
-const layerAfter  = L.layerGroup();
+// Création des 3 couches distinctes
+const layerBrut  = L.layerGroup().addTo(map); // Affichée par défaut
+const layerPlain = L.layerGroup();
+const layerBFV   = L.layerGroup();
 
-L.control.layers(null, {
-  '<span style="color:#888">&#9644;</span>&nbsp;Avant clustering': layerBefore,
-  '<span style="color:#0d6efd">&#9644;</span>&nbsp;Après clustering': layerAfter,
-}, {collapsed: false}).addTo(map);
+// En les passant comme premier argument (BaseLayers), Leaflet en fait des boutons radio
+const baseMaps = {
+  '<span style="color:#888">&#9644;</span>&nbsp;Données brutes': layerBrut,
+  '<span style="color:#28a745">&#9644;</span>&nbsp;Clusters (En clair)': layerPlain,
+  '<span style="color:#dc3545">&#9644;</span>&nbsp;Clusters (BFV)': layerBFV
+};
+
+L.control.layers(baseMaps, null, {collapsed: false}).addTo(map);
 
 let geojsonCache = null;
 
@@ -499,11 +505,20 @@ document.getElementById('btn-load').addEventListener('click', async () => {
     if (!res.ok) { appendLog('[ERREUR] ' + (data.error || res.statusText)); return; }
 
     geojsonCache = data.geojson;
-    layerBefore.clearLayers();
+    
+    // On nettoie toutes les couches
+    layerBrut.clearLayers();
+    layerPlain.clearLayers();
+    layerBFV.clearLayers();
+
+    // On remplit uniquement la couche brute
     L.geoJSON(geojsonCache, {
       style: feat => geoStyle(feat, null),
       onEachFeature: (feat, layer) => addTooltip(feat, layer, null)
-    }).addTo(layerBefore);
+    }).addTo(layerBrut);
+
+    // On force l'affichage de la couche brute
+    map.addLayer(layerBrut);
 
     if (data.count > 0) {
       map.fitBounds(L.geoJSON(geojsonCache).getBounds(), {padding: [30, 30]});
@@ -519,12 +534,10 @@ document.getElementById('btn-load').addEventListener('click', async () => {
 
 // ── Lancer le pipeline ────────────────────────────────────────────────────────
 document.getElementById('btn-cluster').addEventListener('click', async () => {
-  // On récupère b et r depuis le texte généré par syncBR
   const b   = parseInt(document.getElementById('b-val').textContent);
   const r   = parseInt(document.getElementById('r-val').textContent);
   const np  = parseInt(document.getElementById('num_perm').value);
 
-  // La vérification n'échouera logiquement plus jamais, mais on la garde par sécurité
   if (b * r !== np) {
     appendLog('[ERREUR] b×r ≠ num_perm — erreur interne logicielle.');
     return;
@@ -551,7 +564,7 @@ document.getElementById('btn-cluster').addEventListener('click', async () => {
     if (data.logs) appendLog(data.logs);
     if (!res.ok) { appendLog('[ERREUR] ' + (data.error || res.statusText)); return; }
 
-    // Charger le GeoJSON si pas encore fait
+    // Charger le GeoJSON si pas encore fait (sécurité)
     if (!geojsonCache || geojsonCache.features.length === 0) {
       const lr = await fetch('/load', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -559,23 +572,40 @@ document.getElementById('btn-cluster').addEventListener('click', async () => {
       });
       const ld = await lr.json();
       geojsonCache = ld.geojson;
-      layerBefore.clearLayers();
+      layerBrut.clearLayers();
       L.geoJSON(geojsonCache, {
         style: feat => geoStyle(feat, null),
         onEachFeature: (feat, layer) => addTooltip(feat, layer, null)
-      }).addTo(layerBefore);
+      }).addTo(layerBrut);
     }
 
-    // Couche colorée par cluster
-    layerAfter.clearLayers();
-    L.geoJSON(geojsonCache, {
-      style: feat => geoStyle(feat, data.clusters),
-      onEachFeature: (feat, layer) => addTooltip(feat, layer, data.clusters)
-    }).addTo(layerAfter);
-    if (!map.hasLayer(layerAfter)) layerAfter.addTo(map);
+    // 1. Remplir la couche "En Clair"
+    layerPlain.clearLayers();
+    if (data.clusters_plain) {
+      L.geoJSON(geojsonCache, {
+        style: feat => geoStyle(feat, data.clusters_plain),
+        onEachFeature: (feat, layer) => addTooltip(feat, layer, data.clusters_plain)
+      }).addTo(layerPlain);
+    }
 
-    // Stats
+    // 2. Remplir la couche "BFV"
+    layerBFV.clearLayers();
+    if (data.clusters_bfv) {
+      L.geoJSON(geojsonCache, {
+        style: feat => geoStyle(feat, data.clusters_bfv),
+        onEachFeature: (feat, layer) => addTooltip(feat, layer, data.clusters_bfv)
+      }).addTo(layerBFV);
+    }
+
+    // 3. Basculer automatiquement la vue sur les résultats BFV
+    map.addLayer(layerBFV);
+    map.removeLayer(layerBrut);
+    map.removeLayer(layerPlain);
+
+    // Mise à jour du tableau des stats
     document.getElementById('stats-box').style.display    = 'block';
+    
+    // Vérifiez bien que ces clés correspondent exactement à ce que renvoie votre Python !
     document.getElementById('s-traj-plain').textContent   = data.n_trajectories_plain;
     document.getElementById('s-traj-bfv').textContent     = data.n_trajectories_bfv;
     document.getElementById('s-clust-plain').textContent  = data.n_clusters_plain;
@@ -587,7 +617,8 @@ document.getElementById('btn-cluster').addEventListener('click', async () => {
     document.getElementById('s-ttot-bfv').textContent     = data.t_total_bfv;
     document.getElementById('s-ari-bfv').textContent      = data.ari_score;
     document.getElementById('s-nmi-bfv').textContent      = data.nmi_score;
-    appendLog('[pipeline] OK — ' + data.n_trajectories_plain + ' traj., ' + data.n_clusters_plain + ' clusters_plain, ' + (data.t_total_plain + data.t_total_bfv) + 'ms');
+    
+    appendLog('[pipeline] OK — Calcul terminé !');
 
   } catch (e) {
     appendLog('[ERREUR] ' + e.message);
