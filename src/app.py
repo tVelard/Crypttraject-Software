@@ -283,18 +283,23 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <div class="mb-3">
         <div class="sec-title">Clustering</div>
         <div class="mb-2">
-          <div class="param-row"><label for="b_bands">Bandes LSH (b)</label><span class="param-val" id="b-val">16</span></div>
-          <input type="range" id="b_bands" min="4" max="32" step="4" value="16"
-                 oninput="document.getElementById('b-val').textContent=this.value; syncBR()">
+          <div class="param-row">
+            <label for="r_rows">Lignes/bande (r)</label>
+            <span class="param-val" id="r-val">8</span>
+          </div>
+          <input type="range" id="r_rows_slider" min="0" max="0" step="1" value="0">
         </div>
         <div class="mb-2">
-          <div class="param-row"><label for="r_rows">Lignes/bande (r)</label><span class="param-val" id="r-val">8</span></div>
-          <input type="range" id="r_rows" min="2" max="16" step="2" value="8"
-                 oninput="document.getElementById('r-val').textContent=this.value; syncBR()">
-          <div id="br-warn" class="text-danger mt-1" style="font-size:11px;display:none"></div>
+          <div class="param-row">
+            <label>Bandes LSH calculées (b)</label>
+            <span class="param-val text-primary" id="b-val">16</span>
+          </div>
         </div>
         <div class="mb-2">
-          <div class="param-row"><label for="threshold">Seuil Jaccard</label><span class="param-val" id="thr-val">0.50</span></div>
+          <div class="param-row">
+            <label for="threshold">Seuil Jaccard</label>
+            <span class="param-val" id="thr-val">0.50</span>
+          </div>
           <input type="range" id="threshold" min="0.05" max="0.95" step="0.05" value="0.50"
                  oninput="document.getElementById('thr-val').textContent=parseFloat(this.value).toFixed(2)">
         </div>
@@ -403,20 +408,62 @@ function appendLog(msg) {
   box.scrollTop = box.scrollHeight;
 }
 function clearLog() { document.getElementById('log-box').textContent = ''; }
+// Variable globale pour stocker les diviseurs valides
+let currentDivisors = [];
 
-function syncBR() {
-  const b  = parseInt(document.getElementById('b_bands').value);
-  const r  = parseInt(document.getElementById('r_rows').value);
+// Fonction pour recalculer les diviseurs quand num_perm change
+function updateLSHParams() {
   const np = parseInt(document.getElementById('num_perm').value);
-  const warn = document.getElementById('br-warn');
-  if (b * r !== np) {
-    warn.textContent = '⚠ b×r = ' + (b*r) + ' ≠ num_perm = ' + np;
-    warn.style.display = 'block';
-  } else {
-    warn.style.display = 'none';
+  
+  // 1. Calculer tous les diviseurs possibles de num_perm
+  currentDivisors = [];
+  for(let i = 1; i <= np; i++) {
+    if (np % i === 0) currentDivisors.push(i);
   }
+
+  // 2. Mettre à jour le curseur de r
+  const rSlider = document.getElementById('r_rows_slider');
+  rSlider.max = currentDivisors.length - 1; // Le max est l'index du dernier diviseur
+
+  // 3. Essayer de conserver la valeur de r précédente (ou la plus proche)
+  let oldR = parseInt(document.getElementById('r-val').textContent) || 8;
+  let closestIndex = 0;
+  let minDiff = Infinity;
+  for (let i = 0; i < currentDivisors.length; i++) {
+    let diff = Math.abs(currentDivisors[i] - oldR);
+    if (diff < minDiff) {
+      minDiff = diff;
+      closestIndex = i;
+    }
+  }
+  rSlider.value = closestIndex;
+
+  // 4. Mettre à jour l'affichage
+  syncBR();
 }
-syncBR();
+// Fonction pour mettre à jour l'affichage de r et b
+function syncBR() {
+  const np = parseInt(document.getElementById('num_perm').value);
+  const rIndex = parseInt(document.getElementById('r_rows_slider').value);
+  
+  // Récupérer la vraie valeur de r depuis notre tableau
+  const r = currentDivisors[rIndex];
+  const b = np / r; // Le calcul sera toujours un entier parfait
+  
+  document.getElementById('r-val').textContent = r;
+  document.getElementById('b-val').textContent = b;
+}
+
+// Remplacer l'ancien écouteur de num_perm
+document.getElementById('num_perm').oninput = function() {
+  document.getElementById('num_perm-val').textContent = this.value;
+  updateLSHParams();
+};
+// Ajouter l'écouteur sur le nouveau curseur r
+document.getElementById('r_rows_slider').addEventListener('input', syncBR);
+
+// Initialiser au chargement de la page
+updateLSHParams();
 
 function clusterColor(id) {
   const hue = (id * 137.508) % 360;
@@ -472,12 +519,14 @@ document.getElementById('btn-load').addEventListener('click', async () => {
 
 // ── Lancer le pipeline ────────────────────────────────────────────────────────
 document.getElementById('btn-cluster').addEventListener('click', async () => {
-  const b   = parseInt(document.getElementById('b_bands').value);
-  const r   = parseInt(document.getElementById('r_rows').value);
+  // On récupère b et r depuis le texte généré par syncBR
+  const b   = parseInt(document.getElementById('b-val').textContent);
+  const r   = parseInt(document.getElementById('r-val').textContent);
   const np  = parseInt(document.getElementById('num_perm').value);
 
+  // La vérification n'échouera logiquement plus jamais, mais on la garde par sécurité
   if (b * r !== np) {
-    appendLog('[ERREUR] b×r ≠ num_perm — ajustez les paramètres LSH.');
+    appendLog('[ERREUR] b×r ≠ num_perm — erreur interne logicielle.');
     return;
   }
 
