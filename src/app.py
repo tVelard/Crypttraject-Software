@@ -113,7 +113,7 @@ def run_pipeline():
         "--num-perm",          str(num_perm),
     ], "encrypt.py")
 
-    t_enc = time.time() - t0
+    t_enc = time.time()
 
     if enc.returncode != 0:
         return jsonify({"error": "encrypt.py a échoué", "logs": "\n".join(logs)}), 500
@@ -126,7 +126,9 @@ def run_pipeline():
         "--num-perm",  str(num_perm),
     ], "cluster.py")
 
-    t_total = time.time() - t0
+    t_cluster = time.time() - t_enc
+    t_enc -= t0
+    t_total = t_enc + t_cluster
 
     if clust.returncode != 0:
         return jsonify({"error": "cluster.py a échoué", "logs": "\n".join(logs)}), 500
@@ -142,8 +144,9 @@ def run_pipeline():
         "clusters":       clusters,
         "n_clusters":     len(set(clusters.values())),
         "n_trajectories": len(clusters),
-        "t_encrypt":      round(t_enc, 1),
-        "t_total":        round(t_total, 1),
+        "t_encrypt":      round(t_enc*1000, 1),
+        "t_cluster":      round(t_cluster*1000, 1),
+        "t_total":        round(t_total*1000, 1),
         "logs":           "\n".join(logs),
     })
 
@@ -267,6 +270,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="stat-row"><span>Trajectoires</span><span class="stat-val" id="s-traj">—</span></div>
         <div class="stat-row"><span>Clusters</span><span class="stat-val" id="s-clust">—</span></div>
         <div class="stat-row"><span>Chiffrement</span><span class="stat-val" id="s-tenc">—</span></div>
+        <div class="stat-row"><span>Clustering</span><span class="stat-val" id="s-tclust">—</span></div>
         <div class="stat-row"><span>Total</span><span class="stat-val" id="s-ttot">—</span></div>
       </div>
 
@@ -440,9 +444,10 @@ document.getElementById('btn-cluster').addEventListener('click', async () => {
     document.getElementById('stats-box').style.display = 'block';
     document.getElementById('s-traj').textContent  = data.n_trajectories;
     document.getElementById('s-clust').textContent = data.n_clusters;
-    document.getElementById('s-tenc').textContent  = data.t_encrypt + 's';
-    document.getElementById('s-ttot').textContent  = data.t_total + 's';
-    appendLog('[pipeline] OK — ' + data.n_trajectories + ' traj., ' + data.n_clusters + ' clusters, ' + data.t_total + 's');
+    document.getElementById('s-tenc').textContent  = data.t_encrypt + 'ms';
+    document.getElementById('s-tclust').textContent= data.t_cluster + 'ms';
+    document.getElementById('s-ttot').textContent  = data.t_total + 'ms';
+    appendLog('[pipeline] OK — ' + data.n_trajectories + ' traj., ' + data.n_clusters + ' clusters, ' + data.t_total + 'ms');
 
   } catch (e) {
     appendLog('[ERREUR] ' + e.message);
