@@ -43,8 +43,8 @@ Chaque trajectoire est convertie en signature MinHash puis chiffrée avec le sch
 
 | Paramètre | Valeur | Explication |
 |-----------|--------|-------------|
-| `n` | 4096 | Détermine la taille des textes chiffrés et le budget de bruit. Donne 2048 slots batch, et impact la latence.  |
-| `t` | 65537 | Modulo du text clair, premier de Fermat (2^16+1). |
+| `n` | 4096 | Détermine la taille des textes chiffrés et le budget de bruit. Donne 2048 slots batch, et impacte la latence.  |
+| `t` | 65537 | Modulo du texte clair, premier de Fermat (2^16+1). |
 | `sec` | 128 | Standard cryptographique pour la sécurité du chiffrement. |
 
 ---
@@ -73,7 +73,7 @@ Le script installe automatiquement :
 # Lancer l'interface visuelle sur http://localhost:5000
 python3 src/app.py
 
-# Pour une utilisation manuelle, --limit largement recommendé
+# Pour une utilisation manuelle, --limit recommendé
 python3 src/encrypt.py \
     --limit 100 \              # nombre max de trajectoires à traiter (défaut : toutes)
     --geohash-precision 6 \    # précision des cellules géographiques (1–12)
@@ -104,7 +104,7 @@ Les fichiers sont générés automatiquement dans `src/output/` :
 
 ## Clustering (cluster.py)
 
-`cluster_plain.py` et `cluster_bfv.py` tournent côté **serveur** : il charge les signatures et le contexte BFV pour clusteriser les trajectoires via minHash.
+`cluster_plain.py` et `cluster_bfv.py` tournent côté **serveur** : ils chargent les signatures et le contexte BFV pour clusteriser les trajectoires via minHash.
 
 ### Pipeline
 
@@ -131,7 +131,7 @@ La formule exacte `1 - (x-y)^(t-1)` nécessiterait 16 squarings (car t = 2^16+1)
 ### Lancement
 
 ```bash
-# A utilisé après encrypt.py
+# A utiliser après encrypt.py
 python3 src/cluster_bfv.py \
     --b 16 \            # nombre de bandes LSH
     --r 8 \             # lignes par bande (b × r = num_perm)
