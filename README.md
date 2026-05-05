@@ -111,7 +111,7 @@ Les fichiers sont générés automatiquement dans `src/output/` :
 Le script exécute le clustering en combinant un filtrage rapide (LSH) et un calcul de similarité sécurisé (BFV) pour minimiser la charge de calcul homomorphe.
 
 | Étape | Action | Explication Technique |
-|:---:|:---|:---|
+|-------|--------|-----------------------|
 | **1** | **Initialisation cryptographique** | Chargement du contexte BFV, de la clé publique et des signatures chiffrées. Le serveur n'a pas accès à la clé secrète. |
 | **2** | **Filtrage LSH (Locality-Sensitive Hashing)** | Découpage des signatures en **$b$ bandes** de **$r$ lignes**. Seules les trajectoires ayant au moins une bande parfaitement identique sont conservées comme "candidates". |
 | **3** | **Calcul de similarité** | Pour chaque paire candidate, évaluation homomorphe de la distance : `diff_sq = (A - B)²`. On utilise un seul carré pour préserver le budget de bruit BFV (~86 bits), car $(A-B)^2 = 0$ suffit comme test d'égalité exact. |
