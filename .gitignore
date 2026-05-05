@@ -1,3 +1,5 @@
+# Ignoring the temp file made for inter-scripts datas exchange
+
 src/output/clusters_bfv.pkl
 src/output/bfv_signatures.pkl
 src/output/clusters_plain.pkl
