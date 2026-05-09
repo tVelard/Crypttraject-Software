@@ -1,5 +1,5 @@
 """
-cluster_plain.py — Clustering LSH sur signatures MinHash EN CLAIR (Baseline).
+cluster_plain.py — LSH Clustering on PLAINTEXT MinHash signatures (Baseline).
 """
 import argparse, pickle, sys, time
 from pathlib import Path
@@ -7,7 +7,6 @@ from collections import defaultdict
 from itertools import combinations
 import numpy as np
 
-# Réutiliser la classe UnionFind de cluster.py
 class UnionFind:
     def __init__(self, elements):
         self.parent = {e: e for e in elements}
@@ -18,7 +17,9 @@ class UnionFind:
         self.parent[self.find(x)] = self.find(y)
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="LSH Clustering on PLAINTEXT MinHash signatures."
+    )
     parser.add_argument("--b", type=int, default=16)
     parser.add_argument("--r", type=int, default=8)
     parser.add_argument("--threshold", type=float, default=0.5)
@@ -27,12 +28,12 @@ def main():
 
     out_dir = Path(__file__).parent / "output"
     
-    # 1. Charger les signatures en clair
+    # 1. Load plaintext signatures
     with open(out_dir / "plain_signatures.pkl", "rb") as f:
         signatures = pickle.load(f)
     ids = list(signatures.keys())
 
-    # 2. LSH (Filtre rapide)
+    # 2. LSH (Fast Filtering)
     band_buckets = defaultdict(list)
     for traj_id, sig in signatures.items():
         for b_idx in range(args.b):
@@ -45,7 +46,7 @@ def main():
             for id_a, id_b in combinations(traj_ids, 2):
                 candidates.add((min(id_a, id_b), max(id_a, id_b)))
 
-    # 3. Calcul de Jaccard exact
+    # 3. Exact Jaccard Calculation
     similarities = {}
     for id_a, id_b in candidates:
         matches = np.sum(signatures[id_a] == signatures[id_b])
@@ -64,7 +65,7 @@ def main():
         if root not in root_to_id: root_to_id[root] = len(root_to_id)
         clusters[traj_id] = root_to_id[root]
 
-    # 5. Sauvegarde
+    # 5. Save Outputs
     with open(out_dir / "clusters_plain.pkl", "wb") as f:
         pickle.dump(clusters, f)
 
