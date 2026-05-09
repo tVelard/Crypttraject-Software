@@ -1,8 +1,8 @@
 """
-app.py — Interface web Flask pour le pipeline CryptTraject.
+app.py — Interface web Flask CryptTraject pipeline.
 
-Lancement : python3 src/app.py
-Puis ouvrir http://localhost:5000 dans un navigateur.
+Start : python3 src/app.py
+Open http://localhost:5000 on a web browser.
 """
 
 import pickle
@@ -28,7 +28,7 @@ EVALUATE_PY = SRC_DIR / "evaluate.py"
 
 
 # ---------------------------------------------------------------------------
-# Lecture des .plt (même logique qu'encrypt.py)
+# Reading row datas .plt (same as encrypt.py)
 # ---------------------------------------------------------------------------
 
 def _iter_plt(limit: int) -> Generator[Tuple[str, List[Tuple[float, float]]], None, None]:
@@ -66,7 +66,7 @@ def index():
 
 @app.route("/load", methods=["POST"])
 def load_trajectories():
-    """Lit les fichiers .plt bruts et retourne les trajectoires en GeoJSON."""
+    """Read raw .plt file, and return GeoJSON trajectory."""
     body  = request.json or {}
     limit = max(1, int(body.get("limit", 50)))
 
@@ -89,7 +89,7 @@ def load_trajectories():
 
 @app.route("/cluster", methods=["POST"])
 def run_pipeline():
-    """Lance encrypt.py puis cluster_bfv.py puis cluster_plain.py en sous-processus et retourne les clusters."""
+    """Start encrypt.py, then cluster_bfv.py and cluster_plain.py as sub-process, and return the clusters."""
     body      = request.json or {}
     limit     = max(1, int(body.get("limit", 50)))
     precision = max(1, min(12, int(body.get("precision", 6))))
@@ -120,7 +120,7 @@ def run_pipeline():
     t_enc = time.time()
 
     if enc.returncode != 0:
-        return jsonify({"error": "encrypt.py a échoué", "logs": "\n".join(logs)}), 500
+        return jsonify({"error": "encrypt.py failed", "logs": "\n".join(logs)}), 500
 
     clust_bfv = _run([
         sys.executable, str(CLUSTER_BFV_PY),
@@ -147,17 +147,17 @@ def run_pipeline():
     t_total_bfv = t_enc + t_clust_bfv
 
     if clust_bfv.returncode != 0:
-        return jsonify({"error": "cluster_bfv.py a échoué", "logs": "\n".join(logs)}), 500
+        return jsonify({"error": "cluster_bfv.py failed", "logs": "\n".join(logs)}), 500
 
     if clust_plain.returncode != 0:
-        return jsonify({"error": "cluster_plain.py a échoué", "logs": "\n".join(logs)}), 500
+        return jsonify({"error": "cluster_plain.py failed", "logs": "\n".join(logs)}), 500
 
     clusters_bfv_path = OUTPUT_DIR / "clusters_bfv.pkl"
     if not clusters_bfv_path.exists():
-        return jsonify({"error": "clusters_bfv.pkl introuvable", "logs": "\n".join(logs)}), 500
+        return jsonify({"error": "clusters_bfv.pkl not found", "logs": "\n".join(logs)}), 500
     clusters_plain_path = OUTPUT_DIR / "clusters_plain.pkl"
     if not clusters_plain_path.exists():
-        return jsonify({"error": "clusters_plain.pkl introuvable", "logs": "\n".join(logs)}), 500
+        return jsonify({"error": "clusters_plain.pkl not found", "logs": "\n".join(logs)}), 500
 
     with open(clusters_bfv_path, "rb") as fh:
         clusters_bfv: Dict[str, int] = pickle.load(fh)
@@ -167,10 +167,10 @@ def run_pipeline():
     evaluate = _run([sys.executable, str(EVALUATE_PY)], "evaluate.py")
 
     if evaluate.returncode != 0:
-        return jsonify({"error": "evaluate.py a échoué", "logs": "\n".join(logs)}), 500
+        return jsonify({"error": "evaluate.py failed", "logs": "\n".join(logs)}), 500
     metrics_path = OUTPUT_DIR / "metrics.json"
     if not metrics_path.exists():
-        return jsonify({"error": "metrics.json introuvable", "logs": "\n".join(logs)}), 500
+        return jsonify({"error": "metrics.json not found", "logs": "\n".join(logs)}), 500
     with open(metrics_path, "r") as fh:
         metrics = json.load(fh)
 
@@ -193,7 +193,7 @@ def run_pipeline():
 
 
 # ---------------------------------------------------------------------------
-# Template HTML unique (Bootstrap 5 + Leaflet 1.9, tout en ligne)
+# Template HTML (Bootstrap 5 + Leaflet 1.9)
 # ---------------------------------------------------------------------------
 
 HTML_TEMPLATE = """<!DOCTYPE html>
