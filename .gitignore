@@ -23,3 +23,6 @@ Thumbs.db
 
 # Deployment secrets / local config
 .env
+
+# GeoLife dataset: download it, never commit it (see README)
+dataset/
