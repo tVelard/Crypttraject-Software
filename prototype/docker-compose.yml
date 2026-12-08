@@ -1,0 +1,7 @@
+services:
+  crypttraject:
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./src:/app/src
